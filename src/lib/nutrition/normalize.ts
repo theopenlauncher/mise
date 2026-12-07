@@ -198,6 +198,11 @@ export type Size = "small" | "medium" | "large";
 
 const SIZE_WORDS: Record<string, Size> = { small: "small", medium: "medium", large: "large", big: "large" };
 
+/** True when a name is nothing but a size word ("medium"): a modifier with no food. */
+export function isSizeWord(name: string): boolean {
+  return name.trim() in SIZE_WORDS;
+}
+
 /**
  * Peel a leading size word off a food name ("medium banana" → banana, medium). A size is a portion
  * modifier, never a food: it scales the count weight in portion maths.

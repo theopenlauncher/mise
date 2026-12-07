@@ -11,7 +11,7 @@ import { parseLineWithAi, type ParsedItem } from "../ai/parse";
 import { aiConfigured, AiCapError, AiUnavailableError } from "../ai/openrouter";
 import { defaultResearcher, type NutritionResearcher } from "../ai/research";
 import { downgrade, nutrientsForGrams, roundNutrients, validateItem } from "../nutrition/math";
-import { canonicalUnit, extractSize, isHeading, normalizeLine, normalizeName, parseQuantity, splitSegments, type Size } from "../nutrition/normalize";
+import { canonicalUnit, extractSize, isHeading, isSizeWord, normalizeLine, normalizeName, parseQuantity, splitSegments, type Size } from "../nutrition/normalize";
 import type { Confidence, ItemSnapshot, SourceType } from "../nutrition/types";
 import { findFdc, findIndb, findResearched, isKnownIngredient, saveResearchedFood, type FoodMatch, type FoodRow } from "./lookup";
 import { loadPortionContext, resolveGrams, type PortionContext } from "./portion";
@@ -74,6 +74,8 @@ function parseSegment(text: string): ItemRequest {
       name = rest.join(" ").replace(/^of\s+/, "");
     }
   }
+  // A lone size word ("medium") is a modifier with no food: leave it unmatched, never a lookup.
+  if (isSizeWord(name)) name = "";
   return { text, name, quantity: q.quantity, unit, size };
 }
 
@@ -385,7 +387,8 @@ export async function analyzeLine(sql: Sql, text: string, opts: AnalyzeOptions =
           preparation: p.preparation,
           vague: p.is_vague,
         };
-        let it = await resolveFull(r, req, true);
+        if (isSizeWord(req.name)) req.name = "";
+        let it = req.name ? await resolveFull(r, req, true) : null;
         // The canonical English name may miss an INDB Hindi name; try the words as written.
         if (!it && asWritten.name && asWritten.name !== req.name) it = await resolveFull(r, { ...req, name: asWritten.name }, false);
         if (it) items.push(it);
