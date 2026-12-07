@@ -161,5 +161,7 @@ export const FLAG_LABELS: Record<string, string> = {
   default_serving: "No amount given, so one standard serving was assumed",
   vague: "The description was vague",
 };
+FLAG_LABELS.indb_reweighted =
+  "INDB weighs recipes with their cooking water, so its per-serving energy was kept and spread over a realistic serving weight";
 FLAG_LABELS.indb_frying_oil =
   "INDB recipe is very high in fat (it may count all the frying oil); the real value is often lower";

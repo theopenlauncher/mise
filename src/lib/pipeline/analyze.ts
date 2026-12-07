@@ -173,10 +173,11 @@ async function buildItem(
   if (match === "generic") flags.push("generic_match");
   if (req.vague) flags.push("vague");
   if (food.source_type === "database_indb" && food.fat_100g > 30) flags.push("indb_frying_oil");
+  if (food.source_type === "database_indb" && food.meta?.indb_reweight) flags.push("indb_reweighted");
   flags.push(...validateItem(n, portion.grams));
   let confidence = confidenceFor(food.source_type as SourceType, match);
   // Confidence comes from provenance plus validation, never from a model's self-report.
-  const soft = new Set(["seeded_portion", "default_serving", "generic_match", "indb_frying_oil"]);
+  const soft = new Set(["seeded_portion", "default_serving", "generic_match", "indb_frying_oil", "indb_reweighted"]);
   if (flags.some((f) => !soft.has(f) && f !== "fuzzy_match")) confidence = "low";
   else if (flags.some((f) => soft.has(f))) confidence = downgrade(confidence);
   return {

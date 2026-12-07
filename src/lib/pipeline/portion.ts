@@ -35,7 +35,8 @@ export async function loadPortionContext(sql: Sql): Promise<PortionContext> {
   };
 }
 
-function countWeight(names: string[]): number | null {
+/** Seeded per-piece weight for a food, by its name or the last word of it ("boiled egg" → egg). */
+export function countWeight(names: string[]): number | null {
   for (const n of names) {
     const k = normalizeName(n);
     if (COUNT_WEIGHTS[k]) return COUNT_WEIGHTS[k];

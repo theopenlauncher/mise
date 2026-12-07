@@ -70,6 +70,21 @@ function servingUnitKey(raw: string | null): string | null {
   return "piece";
 }
 
+// INDB computes per-100 g values over the whole recipe weight, cooking water included, so a boiled
+// egg "serving" weighs 151 g at 45 kcal/100 g. Its per-serving energy is the reliable number. When the
+// implied serving weight is far from a realistic one for that unit, keep the serving's nutrients and
+// spread them over the realistic weight (every nutrient scales by the same factor, so macros stay
+// consistent). INDB's "bowl" is a katori-sized serving. Pieces are left alone: INDB's per-piece servings
+// vary too much (a 141 g samosa) for its per-piece energy to be the better anchor.
+const REALISTIC_UNIT_G: Record<string, number> = {
+  bowl: 150, katori: 150, glass: 250, tea_cup: 150, cup: 240, tsp: 5, tbsp: 15, plate: 250, slice: 30,
+};
+
+function realisticServingG(unitKey: string | null): number | null {
+  if (!unitKey || unitKey === "g" || unitKey === "ml" || unitKey === "piece") return null;
+  return REALISTIC_UNIT_G[unitKey] ?? null;
+}
+
 async function main() {
   const sql = db();
   const file = await ensureIndbFile();
@@ -111,7 +126,8 @@ async function main() {
   console.log(`seeded ${PORTION_UNITS.length} portion units, ${Object.keys(SYNONYMS).length} synonyms`);
 
   // 2. INDB foods
-  let n = 0;
+  await sql`delete from food_portions where source = 'indb'`;
+  let n = 0, reweighted = 0;
   const byName = new Map<string, string>();
   for (let r = 2; r <= ws.rowCount; r++) {
     const row = ws.getRow(r).values as unknown[];
@@ -131,15 +147,32 @@ async function main() {
     if (servingG != null && !(servingG > 0 && servingG < 5000)) servingG = null;
     const unitKey = servingUnitKey(unitRaw);
     const cleanName = name.trim();
+    const variants = expandIndbName(cleanName);
+
+    let factor = 1;
+    const published = { kcal_100g: kcal, serving_g: servingG };
+    const realG = servingG ? realisticServingG(unitKey) : null;
+    if (servingG && realG) {
+      const f = servingG / realG;
+      if ((f < 0.8 || f > 1.25) && f >= 0.2 && f <= 5) {
+        factor = f;
+        servingG = realG;
+      }
+    }
+    const scaled = (v: number | null) => (v == null ? null : v * factor);
 
     const [food] = await sql`
       insert into foods (name, normalized_name, source_type, source_ref, kcal_100g, protein_100g, carbs_100g,
         fat_100g, fiber_100g, sugar_100g, sodium_mg_100g, default_serving_unit, default_serving_g, meta)
-      values (${cleanName}, ${normalizeName(cleanName)}, 'database_indb', ${code}, ${kcal},
-        ${num(row[C.protein]) ?? 0}, ${num(row[C.carb]) ?? 0}, ${num(row[C.fat]) ?? 0},
-        ${num(row[C.fibre])}, ${num(row[C.sugar])}, ${num(row[C.sodium])},
+      values (${cleanName}, ${normalizeName(cleanName)}, 'database_indb', ${code}, ${kcal * factor},
+        ${scaled(num(row[C.protein])) ?? 0}, ${scaled(num(row[C.carb])) ?? 0}, ${scaled(num(row[C.fat])) ?? 0},
+        ${scaled(num(row[C.fibre]))}, ${scaled(num(row[C.sugar]))}, ${scaled(num(row[C.sodium]))},
         ${unitKey}, ${servingG},
-        ${sql.json({ indb_serving_unit: unitRaw, indb_primary_source: row[C.primary] ?? null })})
+        ${sql.json({
+          indb_serving_unit: unitRaw,
+          indb_primary_source: (row[C.primary] as string | null) ?? null,
+          ...(factor !== 1 ? { indb_reweight: { factor: Math.round(factor * 1000) / 1000, published } } : {}),
+        })})
       on conflict (source_type, source_ref) do update set name = excluded.name,
         normalized_name = excluded.normalized_name, kcal_100g = excluded.kcal_100g,
         protein_100g = excluded.protein_100g, carbs_100g = excluded.carbs_100g, fat_100g = excluded.fat_100g,
@@ -149,21 +182,24 @@ async function main() {
       returning id`;
     byName.set(cleanName.toLowerCase(), food.id);
 
-    for (const v of expandIndbName(cleanName)) {
+    for (const v of variants) {
       const norm = normalizeName(v.name);
       if (!norm) continue;
       await sql`insert into food_names (food_id, name, normalized, kind)
                 values (${food.id}, ${v.name}, ${norm}, ${v.kind}) on conflict (food_id, normalized) do nothing`;
     }
     if (unitKey && servingG) {
+      // INDB's bowl is katori-sized; store it as a katori so "1 bowl" still means your bigger bowl.
+      const portionUnit = unitKey === "bowl" ? "katori" : unitKey;
       await sql`insert into food_portions (food_id, unit, label, grams, source)
-                values (${food.id}, ${unitKey}, ${unitRaw ?? unitKey}, ${servingG}, 'indb')
+                values (${food.id}, ${portionUnit}, ${unitRaw ?? unitKey}, ${servingG}, 'indb')
                 on conflict (food_id, unit) do update set grams = excluded.grams, label = excluded.label
                 where food_portions.source = 'indb'`;
     }
     n++;
+    if (factor !== 1) reweighted++;
   }
-  console.log(`imported ${n} INDB foods`);
+  console.log(`imported ${n} INDB foods (${reweighted} re-anchored to a realistic serving weight)`);
 
   // 3. Generic defaults ("dal" → a specific dal). Rebuilt from scratch each run.
   await sql`delete from food_names where kind = 'generic'`;
