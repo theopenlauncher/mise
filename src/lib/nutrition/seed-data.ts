@@ -73,6 +73,18 @@ export const COUNT_WEIGHTS: Record<string, number> = {
   tikki: 60,
 };
 
+// "small"/"large" scale a counted item's weight; the count weights above are a medium piece.
+export const SIZE_FACTORS = { small: 0.75, medium: 1, large: 1.25 } as const;
+
+// Foods with published per-size weights use those instead of the generic factor. USDA egg sizes
+// (small 38 g, medium 44 g, large 50 g edible portion; COUNT_WEIGHTS.egg is a large egg) and
+// USDA bananas (small 101 g, medium 118 g, large 136 g).
+export const SIZED_COUNT_WEIGHTS: Record<string, { small: number; medium: number; large: number; ref: string }> = {
+  egg: { small: 38, medium: 44, large: 50, ref: "USDA" },
+  "boiled egg": { small: 38, medium: 44, large: 50, ref: "USDA" },
+  banana: { small: 101, medium: 118, large: 136, ref: "USDA" },
+};
+
 // Spelling variants and Hindi/English synonyms → canonical token(s) used across INDB names.
 export const SYNONYMS: Record<string, string> = {
   daal: "dal",

@@ -193,3 +193,17 @@ export function splitSegments(normalized: string): string[] {
 export function isHeading(text: string): boolean {
   return /^\s*#/.test(text);
 }
+
+export type Size = "small" | "medium" | "large";
+
+const SIZE_WORDS: Record<string, Size> = { small: "small", medium: "medium", large: "large", big: "large" };
+
+/**
+ * Peel a leading size word off a food name ("medium banana" → banana, medium). A size is a portion
+ * modifier, never a food: it scales the count weight in portion maths.
+ */
+export function extractSize(name: string): { name: string; size: Size | null } {
+  const toks = name.split(" ").filter(Boolean);
+  if (toks.length >= 2 && toks[0] in SIZE_WORDS) return { name: toks.slice(1).join(" "), size: SIZE_WORDS[toks[0]] };
+  return { name, size: null };
+}

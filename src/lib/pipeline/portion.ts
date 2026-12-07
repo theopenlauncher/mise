@@ -1,8 +1,8 @@
 // Portion maths: (quantity, unit, food) → grams. Pure TypeScript, deterministic (case study §7.2 step 6, §8A.3).
 
 import type { Sql } from "../db";
-import { normalizeName } from "../nutrition/normalize";
-import { COUNT_WEIGHTS } from "../nutrition/seed-data";
+import { normalizeName, type Size } from "../nutrition/normalize";
+import { COUNT_WEIGHTS, SIZED_COUNT_WEIGHTS, SIZE_FACTORS } from "../nutrition/seed-data";
 import type { FoodRow } from "./lookup";
 import { perPieceGrams } from "./lookup";
 
@@ -46,15 +46,37 @@ export function countWeight(names: string[]): number | null {
   return null;
 }
 
+/** Published per-size piece weight ("large egg" = 50 g), by name or its last word. */
+function sizedCountWeight(names: string[], size: Size): { grams: number; ref: string } | null {
+  for (const n of names) {
+    const k = normalizeName(n);
+    const hit = SIZED_COUNT_WEIGHTS[k] ?? SIZED_COUNT_WEIGHTS[k.split(" ").slice(-1)[0]];
+    if (hit) return { grams: hit[size], ref: hit.ref };
+  }
+  return null;
+}
+
+/** Units whose amount is already exact, so a size word cannot change it. */
+const MEASURED_UNITS = new Set(["g", "kg", "ml", "l"]);
+
+type PortionItem = { name: string; quantity: number | null; unit: string | null; size?: Size | null };
+
 /**
  * Resolve grams for an item. Precedence: stated mass/volume → your confirmed portion for this food →
  * seeded count weight → database portion → seeded household unit → database default serving.
+ * A size ("small", "large") then scales the result, shown in `how`; mass and ml amounts are left alone.
  */
-export async function resolveGrams(
-  ctx: PortionContext,
-  item: { name: string; quantity: number | null; unit: string | null },
-  food: FoodRow,
-): Promise<PortionResult> {
+export async function resolveGrams(ctx: PortionContext, item: PortionItem, food: FoodRow): Promise<PortionResult> {
+  const size = item.size ?? null;
+  const { sized, ...r } = await baseGrams(ctx, item, food);
+  if (!size || sized || (item.unit && MEASURED_UNITS.has(item.unit))) return r;
+  const factor = SIZE_FACTORS[size];
+  if (factor === 1) return r;
+  return { ...r, grams: r.grams * factor, how: `${r.how} × ${factor} (${size})` };
+}
+
+/** `sized` is true when a published per-size weight already accounts for the size. */
+async function baseGrams(ctx: PortionContext, item: PortionItem, food: FoodRow): Promise<PortionResult & { sized?: boolean }> {
   const q = item.quantity ?? 1;
   const flags: string[] = [];
   const unit = item.unit;
@@ -91,6 +113,11 @@ export async function resolveGrams(
   if (!unit || unit === "piece" || unit === "slice") {
     const up = userPortion("piece");
     if (up) return { grams: q * up.grams, quantity: q, unit: unit ?? null, how: `${q} × your piece (${up.grams} g)`, flags };
+    const sw = item.size ? sizedCountWeight(names, item.size) : null;
+    if (sw && (item.quantity != null || unit)) {
+      flags.push("seeded_portion");
+      return { grams: q * sw.grams, quantity: q, unit: unit ?? null, how: `${q} × ${sw.grams} g each (${item.size}, ${sw.ref})`, flags, sized: true };
+    }
     const cw = countWeight(names) ?? perPieceGrams(item.name) ?? perPieceGrams(food.name);
     if (cw && (item.quantity != null || unit)) {
       flags.push("seeded_portion");
@@ -118,6 +145,11 @@ export async function resolveGrams(
       if (!k.confirmed) flags.push("seeded_portion");
       return { grams: q * k.grams, quantity: q, unit: "katori", how: `${q} × katori (${k.grams} g${k.confirmed ? ", yours" : ", default"})`, flags };
     }
+  }
+  const sw = item.size ? sizedCountWeight(names, item.size) : null;
+  if (sw) {
+    flags.push("seeded_portion");
+    return { grams: q * sw.grams, quantity: q, unit: null, how: `${q} × ${sw.grams} g each (${item.size}, ${sw.ref})`, flags, sized: true };
   }
   const cw = countWeight(names);
   if (cw) {

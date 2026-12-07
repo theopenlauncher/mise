@@ -1,18 +1,21 @@
 // Line analysis pipeline, deterministic first (case study §4.4, §7.2, §8A.2):
 //   normalise → memory short-circuit (saved meal / alias / your food / identical recent line)
-//   → deterministic split + exact lookups → Gemini structured parse (only if needed)
+//   → exact whole-segment lookups (split only on explicit separators: , + ; & and with)
+//   → otherwise Gemini decides whether the line is one thing or several, with quantity/unit/size each
 //   → per item: your memory → INDB → USDA FDC (plain ingredients) → Sonar research
 //   → TypeScript portion maths, totals and validation.
+// Code never guesses that two words are two foods: "1 medium banana" is one banana, "dal makhani" one dish.
 
 import type { Sql } from "../db";
 import { parseLineWithAi, type ParsedItem } from "../ai/parse";
 import { aiConfigured, AiCapError, AiUnavailableError } from "../ai/openrouter";
 import { defaultResearcher, type NutritionResearcher } from "../ai/research";
 import { downgrade, nutrientsForGrams, roundNutrients, validateItem } from "../nutrition/math";
-import { isHeading, normalizeLine, normalizeName, parseQuantity, splitSegments } from "../nutrition/normalize";
+import { canonicalUnit, extractSize, isHeading, normalizeLine, normalizeName, parseQuantity, splitSegments, type Size } from "../nutrition/normalize";
 import type { Confidence, ItemSnapshot, SourceType } from "../nutrition/types";
 import { findFdc, findIndb, findResearched, isKnownIngredient, saveResearchedFood, type FoodMatch, type FoodRow } from "./lookup";
 import { loadPortionContext, resolveGrams, type PortionContext } from "./portion";
+import { SIZE_FACTORS } from "../nutrition/seed-data";
 
 export type AnalysisResult = {
   kind: "food" | "heading" | "note";
@@ -38,6 +41,7 @@ type ItemRequest = {
   name: string;
   quantity: number | null;
   unit: string | null;
+  size?: Size | null;
   kind?: ParsedItem["kind"];
   brand?: string | null;
   restaurant?: string | null;
@@ -55,6 +59,23 @@ async function loadSynonyms(sql: Sql): Promise<Record<string, string>> {
 }
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
+
+/** "1 medium banana" → banana × 1, size medium; "1 large katori dal" → dal × 1 katori, size large. */
+function parseSegment(text: string): ItemRequest {
+  const q = parseQuantity(text);
+  const { size, name: sized } = extractSize(q.name);
+  let name = sized;
+  let unit = q.unit;
+  if (size && !unit) {
+    const [first, ...rest] = name.split(" ");
+    const u = rest.length ? canonicalUnit(first) : null;
+    if (u) {
+      unit = u;
+      name = rest.join(" ").replace(/^of\s+/, "");
+    }
+  }
+  return { text, name, quantity: q.quantity, unit, size };
+}
 
 // ---------------- memory ----------------
 
@@ -226,6 +247,11 @@ async function resolveFromMemory(ctx: PortionContext, req: ItemRequest, uf: { id
     const q = req.quantity ?? uf.default_quantity;
     grams = q * perUnit;
     how = `${q} × your portion (${r1(perUnit)} g)`;
+    const f = req.size ? SIZE_FACTORS[req.size] : 1;
+    if (f !== 1) {
+      grams *= f;
+      how += ` × ${f} (${req.size})`;
+    }
   }
   const n = roundNutrients(nutrientsForGrams(per100, grams));
   return {
@@ -265,26 +291,6 @@ async function resolveDeterministic(r: Resolver, req: ItemRequest): Promise<Item
   }
   const indb = await findIndb(r.sql, req.name);
   if (indb && indb.match !== "fuzzy") return buildItem(r.ctx, req, indb.food, indb.match);
-  return null;
-}
-
-/**
- * One segment, deterministically. If the whole phrase has no exact match, try it as a pair of
- * known foods ("rajma chawal" = rajma + rice, "dal roti" = dal + roti), each at its default serving.
- */
-async function resolveSegment(r: Resolver, req: ItemRequest): Promise<ItemSnapshot[] | null> {
-  const whole = await resolveDeterministic(r, req);
-  if (whole) return [whole];
-  const toks = req.name.split(" ");
-  if (toks.length < 2 || toks.length > 4) return null;
-  for (let cut = 1; cut < toks.length; cut++) {
-    const a = toks.slice(0, cut).join(" ");
-    const b = toks.slice(cut).join(" ");
-    const left = await resolveDeterministic(r, { ...req, name: a, text: a });
-    if (!left) continue;
-    const right = await resolveDeterministic(r, { text: b, name: b, quantity: null, unit: null });
-    if (right) return [left, right];
-  }
   return null;
 }
 
@@ -345,15 +351,17 @@ export async function analyzeLine(sql: Sql, text: string, opts: AnalyzeOptions =
 
   const r: Resolver = { sql, ctx: await loadPortionContext(sql), opts, aiCalls: 0 };
 
-  // 2. Deterministic split + exact lookups: no AI.
-  const segments = splitSegments(norm).map((s) => ({ text: s, ...parseQuantity(s) }));
-  const detItems: (ItemSnapshot[] | null)[] = [];
-  for (const s of segments) detItems.push(s.name ? await resolveSegment(r, { text: s.text, name: s.name, quantity: s.quantity, unit: s.unit }) : null);
+  // 2. Exact whole-segment lookups: no AI. Segments come only from explicit separators; each one must
+  //    match as a whole ("2 roti", "1 medium banana", "dal makhani"). No guessing at word boundaries.
+  const segments = splitSegments(norm).map(parseSegment);
+  const detItems: (ItemSnapshot | null)[] = [];
+  for (const s of segments) detItems.push(s.name ? await resolveDeterministic(r, s) : null);
   if (segments.length > 0 && detItems.every(Boolean)) {
-    return { ...base, kind: "food", status: "done", items: (detItems as ItemSnapshot[][]).flat(), path: "deterministic", error: null, aiCalls: 0 };
+    return { ...base, kind: "food", status: "done", items: detItems as ItemSnapshot[], path: "deterministic", error: null, aiCalls: 0 };
   }
 
-  // 3. Structured parse with Gemini, then per-item resolution.
+  // 3. Gemini decides what the line is (one dish or several foods, with quantity/unit/size each),
+  //    then each item goes through memory → INDB → FDC → research.
   if (aiConfigured()) {
     try {
       r.aiCalls++;
@@ -364,11 +372,13 @@ export async function analyzeLine(sql: Sql, text: string, opts: AnalyzeOptions =
       const items: ItemSnapshot[] = [];
       const missing: string[] = [];
       for (const p of parsed.items) {
+        const asWritten = parseSegment(normalizeLine(p.text, syn));
         const req: ItemRequest = {
           text: p.text,
-          name: normalizeName(p.canonical_name, syn) || normalizeName(p.text, syn),
+          name: extractSize(normalizeName(p.canonical_name, syn)).name || asWritten.name,
           quantity: p.quantity,
           unit: p.unit,
+          size: p.size ?? asWritten.size,
           kind: p.kind,
           brand: p.brand,
           restaurant: p.restaurant,
@@ -377,7 +387,7 @@ export async function analyzeLine(sql: Sql, text: string, opts: AnalyzeOptions =
         };
         let it = await resolveFull(r, req, true);
         // The canonical English name may miss an INDB Hindi name; try the words as written.
-        if (!it && normalizeName(p.text, syn) !== req.name) it = await resolveFull(r, { ...req, name: parseQuantity(normalizeLine(p.text, syn)).name }, false);
+        if (!it && asWritten.name && asWritten.name !== req.name) it = await resolveFull(r, { ...req, name: asWritten.name }, false);
         if (it) items.push(it);
         else missing.push(p.text);
       }
@@ -391,14 +401,14 @@ export async function analyzeLine(sql: Sql, text: string, opts: AnalyzeOptions =
     }
   }
 
-  // 4. No AI configured: fuzzy database matching only.
+  // 4. No AI configured: each explicit segment is one item (never split further), fuzzy database
+  //    matching only. Anything unmatched fails so the line shows Retry.
   const items: ItemSnapshot[] = [];
   const missing: string[] = [];
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
-    const it = detItems[i] ?? (s.name ? await resolveFull(r, { text: s.text, name: s.name, quantity: s.quantity, unit: s.unit }, false) : null);
-    if (Array.isArray(it)) items.push(...it);
-    else if (it) items.push(it);
+    const it = detItems[i] ?? (s.name ? await resolveFull(r, s, false) : null);
+    if (it) items.push(it);
     else missing.push(s.text);
   }
   if (missing.length) {

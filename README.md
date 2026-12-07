@@ -13,11 +13,23 @@ where it came from.
 - **Deterministic-first pipeline** (`src/lib/pipeline/analyze.ts`):
   1. Normalise, including a Hindi/English synonym table and Indian portion units.
   2. Check memory: aliases, saved meals, "use this next time" foods, then an identical recent line.
-  3. Split the line and look up exact matches in INDB, or in USDA FDC for plain ingredients.
-  4. If that fails, parse the line with Gemini 2.5 Flash-Lite using a strict JSON schema
-     (names and quantities only, never nutrients).
-  5. Resolve each item via INDB, FDC, then Perplexity Sonar research for restaurant or packaged
-     food, with zod validation and a Flash-Lite repair step.
+  3. Look up the whole line as one food in INDB, or in USDA FDC for plain ingredients
+     (`2 roti`, `dal makhani`, `1 medium banana`). The line is only split on explicit separators
+     (`,` `+` `;` `&` `and` `with`), and each part must match as a whole. Code never guesses that
+     two words are two foods.
+  4. Otherwise Gemini 2.5 Flash-Lite decides whether the line is one dish or several foods
+     (`dal makhani` is one, `dal chawal` is dal + rice) and returns each item's name, quantity,
+     unit and size, using a strict JSON schema (never nutrients).
+  5. Resolve each item via your memory, INDB, FDC, then Perplexity Sonar research for restaurant
+     or packaged food, with zod validation and a Flash-Lite repair step.
+
+  Without an OpenRouter key, step 4 is skipped: each part is matched as a single item (fuzzy
+  INDB match at most) and fails with Retry if nothing matches.
+
+  A size word (small, medium, large, big) is a portion modifier, never a food. It scales the piece
+  or serving weight: small × 0.75, large × 1.25 of the default, or published per-size weights for
+  eggs and bananas (USDA: a large egg is 50 g, a medium banana 118 g). Stated grams and ml are
+  never scaled. The factor is shown in the detail panel's "how".
 
   Portion maths, totals, the Atwater check, plausibility flags and confidence are all
   TypeScript. No model is ever asked for arithmetic or for its own confidence.
@@ -81,6 +93,12 @@ privately and never committed. The seed also loads the portion units, the synony
 "generic defaults" (for example, plain "dal" means washed moong dal). You can re-run it safely:
 your confirmed unit sizes and your own portions are kept.
 
+INDB brackets are either a real name, kept as a searchable name ("Boiled egg (Ubla anda)" →
+"ubla anda"), or a qualifier, which only extends the main name ("White sauce (medium)" →
+"white sauce medium"). Qualifiers such as medium, thick, toasted or "with cream" are never food
+names on their own. Databases seeded before this fix still hold those rows; migration
+`002_drop_indb_qualifier_names.sql` removes them (`npm run db:migrate`).
+
 Two INDB quirks are handled in the seed or pipeline and shown as flags in the detail panel:
 
 - **Cooking water counts toward recipe weight.** INDB weighs recipes including their cooking
@@ -123,18 +141,20 @@ npm run eval               # uses FDC, and OpenRouter if configured
 npm run eval -- --offline  # no network; skips FDC and AI-only cases
 ```
 
-`evals/fixtures.json` holds 22 lines, mostly Indian. Each has a reference kcal from common
+`evals/fixtures.json` holds 27 lines, mostly Indian. Each has a reference kcal from common
 Indian or USDA values and a tolerance (±15% for plain foods, ±20–35% for home-cooked dishes).
 Scoring is deterministic. The eval reports:
 
-- how many lines land within tolerance;
+- how many lines land within tolerance (a case with `expect_items` must also be split into
+  that many items, so `1 medium banana` must be one item and `dal chawal` two);
 - mean absolute % error;
 - whether every item snapshot is valid;
 - which path answered each line;
 - the number of AI calls.
 
-Current deterministic result, without an OpenRouter key: **14/20 within tolerance, mean
-absolute error 21%**; the 2 AI-only cases are skipped. The misses are real disagreements
+Current deterministic result, without an OpenRouter key: **16/22 within tolerance, mean
+absolute error 19%**; the 5 AI-only cases (multi-food lines such as `rajma chawal` and
+`dal chawal`, plus restaurant food) are skipped. With a key: 19/27. The misses are real disagreements
 between the data and common references, not tuned away:
 
 | Line | Mise | Reference | Why they differ |
