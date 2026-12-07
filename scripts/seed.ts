@@ -29,7 +29,27 @@ async function ensureIndbFile(): Promise<string> {
   return file;
 }
 
-/** Expand "Radish parantha/paratha (Mooli ka parantha/paratha)" into searchable names. */
+// Words INDB puts in brackets to qualify a dish ("White sauce (medium)", "Bread (toasted)",
+// "Pasta (with cream)"). On their own they are not food names: "medium" must never match a sauce.
+const QUALIFIER_WORDS = new Set([
+  "small", "medium", "large", "big", "thick", "thin", "plain", "sweet", "sweetened", "unsweetened", "salted",
+  "unsalted", "salty", "spicy", "mild", "dry", "wet", "toasted", "steamed", "stirred", "baked", "grilled", "fried",
+  "roasted", "boiled", "raw", "cooked", "vegetarian", "veg", "non", "indian", "english", "style", "curry",
+  "homemade", "home", "made", "instant", "hot", "cold", "with", "without", "and", "or",
+]);
+
+/** True for a bracket that only qualifies the dish ("medium", "with cream") rather than naming it. */
+export function isQualifierBracket(text: string): boolean {
+  const toks = text.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean);
+  if (toks.length === 0) return true;
+  return toks[0] === "with" || toks.every((t) => QUALIFIER_WORDS.has(t));
+}
+
+/**
+ * Expand "Radish parantha/paratha (Mooli ka parantha/paratha)" into searchable names. A bracket that
+ * is a real (usually Hindi) name becomes its own name ("Boiled egg (Ubla anda)" → "ubla anda"); a
+ * qualifier bracket only extends the main name ("White sauce (medium)" → "white sauce medium").
+ */
 export function expandIndbName(raw: string): { name: string; kind: "primary" | "variant" | "hindi" }[] {
   const out: { name: string; kind: "primary" | "variant" | "hindi" }[] = [];
   const bracket = [...raw.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]);
@@ -38,7 +58,10 @@ export function expandIndbName(raw: string): { name: string; kind: "primary" | "
     for (const v of slashVariants(s)) out.push({ name: v, kind: out.length === 0 ? "primary" : kind });
   };
   push(main, "variant");
-  for (const b of bracket) push(b, "hindi");
+  for (const b of bracket) {
+    if (isQualifierBracket(b)) push(`${main} ${b.trim()}`, "variant");
+    else push(b, "hindi");
+  }
   return out;
 }
 
