@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+/* Mise identity: a calm kitchen notebook. Warm paper, ink text, one saffron accent reserved
+   for "AI did this" moments, tabular numerals for the calorie column (case study §6.4). */
+:root {
+  --paper: #faf6ee;
+  --paper-raised: #fffdf8;
+  --ink: #1f1c17;
+  --ink-soft: #4a443b;
+  --muted: #8b8274;
+  --rule: #e8e0d1;
+  --rule-strong: #d9cfbd;
+  --saffron: #c9731a;
+  --saffron-soft: #f6e3c9;
+  --leaf: #4f7a3a;
+  --leaf-soft: #e1ecd6;
+  --turmeric: #b8860b;
+  --turmeric-soft: #f5eac3;
+  --chili: #b23a2a;
+  --chili-soft: #f5dcd6;
+  --shadow: 31 28 23;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #171512;
+    --paper-raised: #201d19;
+    --ink: #f1ebe0;
+    --ink-soft: #cfc6b7;
+    --muted: #8f8677;
+    --rule: #2e2a24;
+    --rule-strong: #3b362e;
+    --saffron: #e0913c;
+    --saffron-soft: #3a2a17;
+    --leaf: #8bb672;
+    --leaf-soft: #1f2a19;
+    --turmeric: #d9ad45;
+    --turmeric-soft: #33290f;
+    --chili: #e07562;
+    --chili-soft: #3a1c17;
+    --shadow: 0 0 0;
+  }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-raised: var(--paper-raised);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-saffron: var(--saffron);
+  --color-saffron-soft: var(--saffron-soft);
+  --color-leaf: var(--leaf);
+  --color-leaf-soft: var(--leaf-soft);
+  --color-turmeric: var(--turmeric);
+  --color-turmeric-soft: var(--turmeric-soft);
+  --color-chili: var(--chili);
+  --color-chili-soft: var(--chili-soft);
+  --font-sans: var(--font-geist-sans);
+  --font-display: var(--font-fraunces);
+}
+
+html {
+  background: var(--paper);
+  color-scheme: light dark;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Notebook ruling behind the journal lines */
+.ruled {
+  background-image: linear-gradient(to bottom, transparent calc(100% - 1px), var(--rule) calc(100% - 1px));
+  background-size: 100% 2.75rem;
+}
+
+/* Saffron sweep that marks an AI-made change */
+@keyframes ai-sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -20% 0; }
+}
+.ai-sweep {
+  background-image: linear-gradient(100deg, transparent 20%, var(--saffron-soft) 50%, transparent 80%);
+  background-size: 250% 100%;
+  animation: ai-sweep 1.1s ease-out 1;
+}
+
+@keyframes shimmer {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.9; }
+}
+.shimmer {
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-sweep, .shimmer { animation: none; }
+}
+
+textarea.line-input {
+  field-sizing: content;
+}
