@@ -1,0 +1,27 @@
+{
+  "note": "Reference kcal are typical values for the stated portion from common Indian/USDA references, not from Mise's own database. Tolerance is the allowed relative error (0.15 = ±15%; home-cooked dishes get ±20-25% because recipes vary).",
+  "cases": [
+    { "line": "2 roti", "expect_kcal": 240, "tolerance": 0.2, "ref": "2 medium whole-wheat chapatis, ~40 g each, ~120 kcal each" },
+    { "line": "1 katori dal", "expect_kcal": 150, "tolerance": 0.25, "ref": "150 g cooked moong/toor dal with tempering" },
+    { "line": "1 bowl rice", "expect_kcal": 325, "tolerance": 0.2, "ref": "250 g plain boiled white rice, ~130 kcal/100 g" },
+    { "line": "2 idli", "expect_kcal": 116, "tolerance": 0.2, "ref": "2 idlis ~40 g each, ~58 kcal each" },
+    { "line": "1 masala dosa", "expect_kcal": 390, "tolerance": 0.25, "ref": "restaurant-size masala dosa with potato filling" },
+    { "line": "1 samosa", "expect_kcal": 260, "tolerance": 0.25, "ref": "one ~100 g potato samosa" },
+    { "line": "2 boiled eggs", "expect_kcal": 155, "tolerance": 0.15, "ref": "USDA large egg, 50 g, ~78 kcal each" },
+    { "line": "1 glass milk", "expect_kcal": 155, "tolerance": 0.2, "ref": "250 ml toned/whole milk, 60-65 kcal/100 ml" },
+    { "line": "1 tsp ghee", "expect_kcal": 45, "tolerance": 0.15, "ref": "5 ml ghee, ~4.5 g, ~900 kcal/100 g" },
+    { "line": "100g paneer", "expect_kcal": 290, "tolerance": 0.15, "ref": "full-fat paneer ~265-320 kcal/100 g" },
+    { "line": "1 banana", "expect_kcal": 105, "tolerance": 0.15, "ref": "USDA medium banana, ~118 g" },
+    { "line": "chai", "expect_kcal": 90, "tolerance": 0.35, "ref": "one cup Indian milk tea with sugar" },
+    { "line": "1 aloo paratha", "expect_kcal": 300, "tolerance": 0.25, "ref": "one stuffed paratha ~120 g with a little ghee" },
+    { "line": "rajma chawal", "expect_kcal": 500, "tolerance": 0.25, "ref": "1 katori rajma + 1 katori rice" },
+    { "line": "1 katori curd", "expect_kcal": 90, "tolerance": 0.25, "ref": "150 g plain curd from toned/whole milk" },
+    { "line": "1 plate poha", "expect_kcal": 270, "tolerance": 0.25, "ref": "one plate kanda poha, ~180-200 g" },
+    { "line": "1 bowl chole", "expect_kcal": 330, "tolerance": 0.3, "ref": "250 g home-style chana masala" },
+    { "line": "2 tbsp peanut butter", "expect_kcal": 190, "tolerance": 0.15, "ref": "USDA 32 g peanut butter" },
+    { "line": "1 glass sweet lassi", "expect_kcal": 250, "tolerance": 0.3, "ref": "250 ml sweet lassi" },
+    { "line": "veg biryani", "expect_kcal": 400, "tolerance": 0.3, "ref": "one katori-sized serving of vegetable biryani" },
+    { "line": "1 bowl oats with milk", "expect_kcal": 250, "tolerance": 0.3, "ref": "40 g oats cooked in ~200 ml milk", "needs_ai": true },
+    { "line": "subway paneer tikka 6 inch", "expect_kcal": 400, "tolerance": 0.3, "ref": "Subway India 6-inch paneer tikka sub (published menu range)", "needs_ai": true }
+  ]
+}
